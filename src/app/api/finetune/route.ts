@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+import { callClaude, extractText, parseJsonResponse } from "@/lib/claude";
 
 export async function POST(req: NextRequest) {
   try {
@@ -19,9 +17,9 @@ Pomagasz doskonalić wiadomości kierowane do ${context?.role || "decydentów"} 
 Twoje poprawki zawsze zachowują oryginalny cel i kontekst, ale ulepszają wydzwięk, perswazję i trafność.
 Odpowiadaj WYŁĄCZNIE w formacie JSON (bez markdown, bez backticks).`;
 
-    const historyMessages: Array<{ role: "user" | "assistant"; content: string }> =
+    const historyMessages: Array<{ role: string; content: string }> =
       (history || []).map((m: { role: string; content: string }) => ({
-        role: m.role as "user" | "assistant",
+        role: m.role,
         content: m.content,
       }));
 
@@ -38,25 +36,14 @@ Zedytuj wiadomość zgodnie z instrukcją. Odpowiedz w formacie JSON:
   "explanation": "krótkie wyjaśnienie co i dlaczego zmieniłeś (2-3 zdania)"
 }`;
 
-    const messages: Array<{ role: "user" | "assistant"; content: string }> = [
-      ...historyMessages,
-      { role: "user", content: userMessage },
-    ];
+    const messages = [...historyMessages, { role: "user", content: userMessage }];
 
-    const response = await client.messages.create({
-      model: "claude-opus-4-5",
-      max_tokens: 1200,
-      system: systemPrompt,
-      messages,
-    });
-
-    const text =
-      response.content[0].type === "text" ? response.content[0].text : "";
+    const response = await callClaude(messages, systemPrompt, 1200);
+    const text = extractText(response);
 
     let parsed;
     try {
-      const cleaned = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-      parsed = JSON.parse(cleaned);
+      parsed = parseJsonResponse(text);
     } catch {
       return NextResponse.json(
         { error: "Błąd parsowania odpowiedzi AI", raw: text },

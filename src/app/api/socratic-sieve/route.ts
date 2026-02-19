@@ -1,7 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
-
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+import { callClaude, extractText, parseJsonResponse } from "@/lib/claude";
 
 export async function POST(req: NextRequest) {
   try {
@@ -55,19 +53,12 @@ Odpowiedz WYŁĄCZNIE w formacie JSON (bez markdown, bez backticks):
 Wygeneruj pytania dla KAŻDEGO z 6 wymiarów (tylko te, które wskazują rzeczywiste problemy, min. 3, max. 6).
 overallScore to liczba od 0 do 100.`;
 
-    const response = await client.messages.create({
-      model: "claude-opus-4-5",
-      max_tokens: 2000,
-      messages: [{ role: "user", content: prompt }],
-    });
-
-    const text =
-      response.content[0].type === "text" ? response.content[0].text : "";
+    const response = await callClaude([{ role: "user", content: prompt }], undefined, 2000);
+    const text = extractText(response);
 
     let parsed;
     try {
-      const cleaned = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-      parsed = JSON.parse(cleaned);
+      parsed = parseJsonResponse(text);
     } catch {
       return NextResponse.json(
         { error: "Błąd parsowania odpowiedzi AI", raw: text },

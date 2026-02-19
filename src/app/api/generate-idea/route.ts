@@ -1,7 +1,37 @@
 import { NextRequest, NextResponse } from "next/server";
-import Anthropic from "@anthropic-ai/sdk";
 
-const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+const ANTHROPIC_BASE_URL = process.env.ANTHROPIC_BASE_URL || "https://api.anthropic.com";
+
+async function callClaude(messages: Array<{role: string; content: string}>, systemPrompt?: string, maxTokens = 1500) {
+  const token = process.env.ANTHROPIC_API_KEY || "";
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    "anthropic-version": "2023-06-01",
+  };
+  if (token.startsWith("sk-ant-si-")) {
+    headers["Authorization"] = `Bearer ${token}`;
+  } else {
+    headers["x-api-key"] = token;
+  }
+
+  const body: Record<string, unknown> = {
+    model: "claude-opus-4-5",
+    max_tokens: maxTokens,
+    messages,
+  };
+  if (systemPrompt) body.system = systemPrompt;
+
+  const res = await fetch(`${ANTHROPIC_BASE_URL}/v1/messages`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    throw new Error(JSON.stringify(err));
+  }
+  return await res.json();
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -33,14 +63,8 @@ Odpowiedz WYŁĄCZNIE w formacie JSON (bez markdown, bez backticks):
   "keyPoints": ["punkt kluczowy 1", "punkt kluczowy 2", "punkt kluczowy 3"]
 }`;
 
-    const response = await client.messages.create({
-      model: "claude-opus-4-5",
-      max_tokens: 1500,
-      messages: [{ role: "user", content: prompt }],
-    });
-
-    const text =
-      response.content[0].type === "text" ? response.content[0].text : "";
+    const response = await callClaude([{ role: "user", content: prompt }]);
+    const text = response.content?.[0]?.text || "";
 
     let parsed;
     try {
