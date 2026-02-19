@@ -1,0 +1,64 @@
+import { NextRequest, NextResponse } from "next/server";
+import Anthropic from "@anthropic-ai/sdk";
+
+const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+
+export async function POST(req: NextRequest) {
+  try {
+    const { role, industry, message } = await req.json();
+
+    if (!role || !industry || !message) {
+      return NextResponse.json(
+        { error: "Wymagane pola: role, industry, message" },
+        { status: 400 }
+      );
+    }
+
+    const prompt = `Jesteś ekspertem od B2B sales, content marketingu i trendów rynkowych.
+Twoim zadaniem jest stworzenie pomysłu na komunikację sprzedażową.
+
+Dane kontekstu:
+- Stanowisko osoby kontaktowanej: ${role}
+- Branża: ${industry}
+- Cel/Przekaz komunikacji: ${message}
+
+Na podstawie aktualnych trendów rynkowych, wyzwań branżowych i potrzeb osób na stanowisku "${role}" w branży "${industry}", wygeneruj gotowy pomysł na komunikację.
+
+Odpowiedz WYŁĄCZNIE w formacie JSON (bez markdown, bez backticks):
+{
+  "title": "Krótki, chwytliwy tytuł pomysłu (max 10 słów)",
+  "concept": "Opis konceptu komunikacyjnego (2-3 zdania)",
+  "trendJustification": "Dlaczego ten temat jest ważny teraz - odniesienie do trendów i wyzwań branżowych (3-4 zdania)",
+  "suggestedMessage": "Gotowa wiadomość do wysłania (email lub LinkedIn, 150-200 słów), bezpośrednio do osoby na stanowisku ${role}",
+  "keyPoints": ["punkt kluczowy 1", "punkt kluczowy 2", "punkt kluczowy 3"]
+}`;
+
+    const response = await client.messages.create({
+      model: "claude-opus-4-5",
+      max_tokens: 1500,
+      messages: [{ role: "user", content: prompt }],
+    });
+
+    const text =
+      response.content[0].type === "text" ? response.content[0].text : "";
+
+    let parsed;
+    try {
+      const cleaned = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+      parsed = JSON.parse(cleaned);
+    } catch {
+      return NextResponse.json(
+        { error: "Błąd parsowania odpowiedzi AI", raw: text },
+        { status: 500 }
+      );
+    }
+
+    return NextResponse.json(parsed);
+  } catch (error) {
+    console.error("Generate idea error:", error);
+    return NextResponse.json(
+      { error: "Wewnętrzny błąd serwera" },
+      { status: 500 }
+    );
+  }
+}
